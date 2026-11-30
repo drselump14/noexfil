@@ -36,7 +36,7 @@ without them:
 
 ```
 /plugin marketplace add drselump14/noexfil
-/plugin install noexfil
+/plugin install noexfil@drselump14
 ```
 
 Edit `allow.txt`/`deny.txt` from inside Claude Code with `/noexfil:edit-list allow|deny [term]` (plugin only).
@@ -83,7 +83,7 @@ Placeholders are stable (`[PERSON_1]` always maps to the same value) and stored 
 
 ### Recommended setup
 
-1. Install the plugin (`/plugin install noexfil`) so it runs on every prompt automatically, instead of wiring the hook by hand.
+1. Install the plugin (`/plugin install noexfil@drselump14`) so it runs on every prompt automatically, instead of wiring the hook by hand.
 2. Install the NER model for your language (`/noexfil:install-model ja` or `en`) — regex/gitleaks alone miss unstructured PII like names and addresses; see Why GLiNER below.
 3. **Keep your org's own DLP/PII policy turned on too.** noexfil is a local first pass, not a replacement — see Not a guarantee below for why.
 4. Add anything org-specific — company name, internal codenames, project names — to `deny.txt` via `/noexfil:edit-list deny`. These aren't detected automatically (see Limits below).
