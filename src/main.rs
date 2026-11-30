@@ -239,14 +239,13 @@ fn now_secs() -> u64 {
 
 struct Pending {
     redacted: String,
-    original: String,
 }
 
 fn save_pending(session: &str, p: &Pending) -> anyhow::Result<()> {
     let path = pending_path();
     std::fs::create_dir_all(path.parent().unwrap())?;
     let body = serde_json::json!({
-        "session": session, "at": now_secs(), "prompt": p.redacted, "original": p.original
+        "session": session, "at": now_secs(), "prompt": p.redacted
     });
     let p = path;
     std::fs::write(&p, serde_json::to_vec(&body)?)?;
@@ -268,18 +267,11 @@ fn take_pending(session: &str) -> Option<Pending> {
     if !fresh || v["session"].as_str() != Some(session) {
         return None;
     }
-    Some(Pending {
-        redacted: v["prompt"].as_str()?.to_string(),
-        original: v["original"].as_str().unwrap_or_default().to_string(),
-    })
+    Some(Pending { redacted: v["prompt"].as_str()?.to_string() })
 }
 
 fn is_yes(s: &str) -> bool {
     matches!(s.trim().to_lowercase().as_str(), "y" | "yes" | "はい")
-}
-
-fn is_edit(s: &str) -> bool {
-    matches!(s.trim().to_lowercase().as_str(), "e" | "edit")
 }
 
 /// Block the prompt. `suppressOriginalPrompt` keeps Claude Code from echoing the
@@ -300,7 +292,7 @@ fn run_hook(cli: &Cli) -> anyhow::Result<ExitCode> {
     let prompt = v.get("prompt").and_then(|p| p.as_str()).unwrap_or_default();
     let session = v.get("session_id").and_then(|p| p.as_str()).unwrap_or_default();
 
-    // Any new prompt resolves a pending one: `y` sends the redacted version, `e` copies the original back to the clipboard, anything else discards it.
+    // Any new prompt resolves a pending one: `y` sends the redacted version, anything else discards it.
     if let Some(pend) = take_pending(session) {
         if is_yes(prompt) {
             let ctx = format!(
@@ -316,16 +308,6 @@ fn run_hook(cli: &Cli) -> anyhow::Result<ExitCode> {
             println!("{out}");
             return Ok(ExitCode::SUCCESS);
         }
-        if is_edit(prompt) && !pend.original.is_empty() {
-            let msg = if pbcopy(&pend.original) {
-                "noexfil: original prompt copied to clipboard. Paste (⌘V), edit, and send again."
-            } else {
-                "noexfil: could not copy to clipboard (pbcopy failed)."
-            };
-            save_pending(session, &pend)?; // keep `y` available
-            print_block(msg);
-            return Ok(ExitCode::SUCCESS);
-        }
     }
 
     if prompt.contains(BYPASS) || prompt.trim().is_empty() {
@@ -339,11 +321,11 @@ fn run_hook(cli: &Cli) -> anyhow::Result<ExitCode> {
     let mut st = store::Store::load(&data_dir())?;
     let red = apply(prompt, &found, &mut st);
     st.save()?;
-    save_pending(session, &Pending { redacted: red.clone(), original: prompt.to_string() })?;
+    save_pending(session, &Pending { redacted: red.clone() })?;
     pbcopy(&red);
     let reason = format!(
         "noexfil: PII detected ({}). Prompt blocked.\n\n{}\n\n→ y: send redacted · \
-         e: copy original to clipboard to edit · {BYPASS}: send original as-is · expires in {} min",
+         {BYPASS}: send original as-is · expires in {} min",
         summary(&found),
         red,
         PENDING_TTL_SECS / 60

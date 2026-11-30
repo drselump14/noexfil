@@ -15,7 +15,7 @@ noexfil: PII detected (PERSON×1, PHONE×1, POSTAL×1, SECRET×1). Prompt blocke
 
 customer [PERSON_1]さん ([POSTAL_1]) phone [PHONE_1] can't log in. Their key is [SECRET_1].
 
-→ y: send redacted · e: copy original to clipboard to edit · #allow-pii: send original as-is · expires in 10 min
+→ y: send redacted · #allow-pii: send original as-is · expires in 10 min
 ```
 
 Reply `y` — Claude gets the redacted version with placeholders attached as context and can debug the login issue normally; the real name, postal code, phone number, and AWS key never left your machine. `noexfil --restore` can swap placeholders back to originals later (e.g. pasting Claude's final answer back into the actual ticket).
@@ -90,19 +90,20 @@ Placeholders are stable (`[PERSON_1]` always maps to the same value) and stored 
 
 ### How blocking works
 
-Blocks prompts containing PII and shows the redacted version (the original text is not echoed back). Then reply:
+Blocks prompts containing PII and shows the redacted version. Claude Code's own
+UI puts your original text back in the input box after any blocked prompt
+(this is Claude Code's behavior, not something the hook controls) — edit it
+there directly if you want to change it before resending. Then reply:
 
 - `y` (or `yes`/`はい`): send the redacted version. The `y` goes through with the redacted prompt attached as context, so the original never reaches the model.
-- `e` (or `edit`): copy the original prompt to the clipboard. Paste it with ⌘V, edit, and send again. `y` still works afterwards.
 - anything else: discard it.
 
 Add `#allow-pii` to send the original as-is. The redacted text is copied to the clipboard when the prompt is blocked.
 
-A blocked prompt also expires after 10 minutes if left unanswered. Two reasons
-for the limit: it stops a later, unrelated message that happens to start with
-`y` from accidentally confirming a stale block; and the pending entry holds
-the real, un-redacted text in plaintext on disk (so `e` can recover it) —
-10 minutes caps how long that sits around before it's discarded as stale.
+A blocked prompt also expires after 10 minutes if left unanswered — this
+stops a later, unrelated message that happens to start with `y` from
+accidentally confirming a stale block. Only the redacted text is kept in the
+pending entry on disk; the original isn't stored anywhere by noexfil.
 
 ### Manual setup
 
