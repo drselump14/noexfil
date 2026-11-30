@@ -92,6 +92,24 @@ Easiest install, as a plugin (macOS/Linux, auto-fetches the binary on first use)
 /plugin install noexfil
 ```
 
+### Example
+
+You paste a support ticket into Claude Code:
+
+> customer 田中太郎さん (〒100-0001) phone 090-1234-5678 can't log in. Their key is AKIAIOSFODNN7EXAMPLE.
+
+noexfil blocks it before Claude ever sees it, shows:
+
+```
+noexfil: PII detected (PERSON×1, PHONE×1, POSTAL×1, SECRET×1). Prompt blocked.
+
+customer [PERSON_1]さん ([POSTAL_1]) phone [PHONE_1] can't log in. Their key is [SECRET_1].
+
+→ y: send redacted · e: copy original to clipboard to edit · #allow-pii: send original as-is · expires in 10 min
+```
+
+Reply `y` — Claude gets the redacted version with placeholders attached as context and can debug the login issue normally; the real name, postal code, phone number, and AWS key never left your machine. `noexfil --restore` can swap placeholders back to originals later (e.g. pasting Claude's final answer back into the actual ticket).
+
 Or wire the hook manually:
 
 Blocks prompts containing PII and shows the redacted version (the original text is not echoed back). Then reply:
