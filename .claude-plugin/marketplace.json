@@ -1,0 +1,14 @@
+{
+  "name": "noexfil",
+  "description": "Offline PII/secret redaction hook for Claude Code (Japanese + English)",
+  "owner": {
+    "name": "drselump14"
+  },
+  "plugins": [
+    {
+      "name": "noexfil",
+      "source": "./",
+      "description": "Offline PII/secret redaction hook for Claude Code prompts (Japanese + English). Blocks prompts containing PII, shows redacted version, auto-fetches the noexfil binary on first use."
+    }
+  ]
+}
