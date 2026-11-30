@@ -1,4 +1,4 @@
-//! redact — offline PII / secret redaction before sending text to an LLM.
+//! noexfil — offline PII / secret redaction before sending text to an LLM.
 //!
 //! Detectors: regex + checksums, denylist, gitleaks (if installed), GLiNER NER (Japanese PII model).
 //! Placeholders are reversible: the mapping lives in a local store (`--restore` puts originals back).
@@ -59,21 +59,21 @@ struct Cli {
     /// Comma-separated GLiNER labels (also available: date, url)
     #[arg(long, default_value = DEFAULT_LABELS)]
     labels: String,
-    /// Model dir with model(_quantized).onnx + tokenizer.json [env: REDACT_MODEL_DIR]
+    /// Model dir with model(_quantized).onnx + tokenizer.json [env: NOEXFIL_MODEL_DIR]
     #[arg(long)]
     model_dir: Option<PathBuf>,
 }
 
 fn data_dir() -> PathBuf {
-    std::env::var_os("REDACT_HOME")
+    std::env::var_os("NOEXFIL_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".local/share/redact"))
+        .unwrap_or_else(|| home().join(".local/share/noexfil"))
 }
 
 fn config_dir() -> PathBuf {
-    std::env::var_os("REDACT_CONFIG")
+    std::env::var_os("NOEXFIL_CONFIG")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".config/redact"))
+        .unwrap_or_else(|| home().join(".config/noexfil"))
 }
 
 fn home() -> PathBuf {
@@ -103,20 +103,20 @@ struct Detector {
 
 impl Detector {
     fn new(cli: &Cli) -> Self {
-        let morph = ner::JaSplitter::new().map_err(|e| eprintln!("redact: dictionary load failed: {e}")).ok();
+        let morph = ner::JaSplitter::new().map_err(|e| eprintln!("noexfil: dictionary load failed: {e}")).ok();
         let ner = if cli.no_ner || morph.is_none() {
             None
         } else {
             let dir = cli
                 .model_dir
                 .clone()
-                .or_else(|| std::env::var_os("REDACT_MODEL_DIR").map(PathBuf::from))
+                .or_else(|| std::env::var_os("NOEXFIL_MODEL_DIR").map(PathBuf::from))
                 .unwrap_or_else(|| data_dir().join("model"));
             let labels = cli.labels.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
             match ner::Ner::load(&dir, morph.clone().unwrap(), cli.threshold, labels) {
                 Ok(n) => Some(n),
                 Err(e) => {
-                    eprintln!("redact: NER disabled ({e}); regex/denylist/gitleaks only");
+                    eprintln!("noexfil: NER disabled ({e}); regex/denylist/gitleaks only");
                     None
                 }
             }
@@ -304,7 +304,7 @@ fn run_hook(cli: &Cli) -> anyhow::Result<ExitCode> {
     if let Some(pend) = take_pending(session) {
         if is_yes(prompt) {
             let ctx = format!(
-                "The user's previous prompt was blocked by their local PII filter (redact). \
+                "The user's previous prompt was blocked by their local PII filter (noexfil). \
                  They confirmed sending the redacted version below. Treat it as \
                  their actual message and respond to it. Placeholders like [PERSON_1] stand for \
                  redacted values; keep them as-is in your reply.\n\n<redacted_prompt>\n{}\n</redacted_prompt>",
@@ -318,9 +318,9 @@ fn run_hook(cli: &Cli) -> anyhow::Result<ExitCode> {
         }
         if is_edit(prompt) && !pend.original.is_empty() {
             let msg = if pbcopy(&pend.original) {
-                "redact: original prompt copied to clipboard. Paste (⌘V), edit, and send again."
+                "noexfil: original prompt copied to clipboard. Paste (⌘V), edit, and send again."
             } else {
-                "redact: could not copy to clipboard (pbcopy failed)."
+                "noexfil: could not copy to clipboard (pbcopy failed)."
             };
             save_pending(session, &pend)?; // keep `y` available
             print_block(msg);
@@ -342,7 +342,7 @@ fn run_hook(cli: &Cli) -> anyhow::Result<ExitCode> {
     save_pending(session, &Pending { redacted: red.clone(), original: prompt.to_string() })?;
     pbcopy(&red);
     let reason = format!(
-        "redact: PII detected ({}). Prompt blocked.\n\n{}\n\n→ y: send redacted · \
+        "noexfil: PII detected ({}). Prompt blocked.\n\n{}\n\n→ y: send redacted · \
          e: copy original to clipboard to edit · {BYPASS}: send original as-is · expires in {} min",
         summary(&found),
         red,
@@ -356,7 +356,7 @@ fn run() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
     if cli.reset {
         store::Store::reset(&data_dir())?;
-        eprintln!("redact: store cleared");
+        eprintln!("noexfil: store cleared");
         return Ok(ExitCode::SUCCESS);
     }
     if cli.hook {
@@ -388,7 +388,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("redact: {e:#}");
+            eprintln!("noexfil: {e:#}");
             ExitCode::from(2)
         }
     }

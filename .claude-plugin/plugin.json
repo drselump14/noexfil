@@ -1,7 +1,7 @@
 {
-  "name": "redact",
+  "name": "noexfil",
   "version": "0.1.0",
-  "description": "Offline PII/secret redaction hook for Claude Code prompts (Japanese + English). Blocks prompts containing PII, shows redacted version, auto-fetches the redact binary on first use.",
+  "description": "Offline PII/secret redaction hook for Claude Code prompts (Japanese + English). Blocks prompts containing PII, shows redacted version, auto-fetches the noexfil binary on first use.",
   "author": {
     "name": "drselump14"
   }

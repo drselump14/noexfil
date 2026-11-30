@@ -16,16 +16,16 @@ jobs:
         include:
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact: redact-macos-arm64.tar.gz
+            artifact: noexfil-macos-arm64.tar.gz
           - os: macos-13
             target: x86_64-apple-darwin
-            artifact: redact-macos-x86_64.tar.gz
+            artifact: noexfil-macos-x86_64.tar.gz
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact: redact-linux-x86_64.tar.gz
+            artifact: noexfil-linux-x86_64.tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: redact-windows-x86_64.zip
+            artifact: noexfil-windows-x86_64.zip
 
     runs-on: ${{ matrix.os }}
 
@@ -49,22 +49,22 @@ jobs:
         run: |
           set -euo pipefail
           dir="target/${{ matrix.target }}/release"
-          out="$(mktemp -d)/redact"
+          out="$(mktemp -d)/noexfil"
           mkdir -p "$out"
-          cp "$dir/redact" "$out/"
+          cp "$dir/noexfil" "$out/"
           cp -v "$dir"/*.dylib "$out/" 2>/dev/null || true
           cp -v "$dir"/*.so* "$out/" 2>/dev/null || true
           cp README.md "$out/"
-          tar -C "$(dirname "$out")" -czf "${{ matrix.artifact }}" redact
+          tar -C "$(dirname "$out")" -czf "${{ matrix.artifact }}" noexfil
 
       - name: Package (windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $dir = "target/${{ matrix.target }}/release"
-          $out = "redact"
+          $out = "noexfil"
           New-Item -ItemType Directory -Path $out | Out-Null
-          Copy-Item "$dir/redact.exe" "$out/"
+          Copy-Item "$dir/noexfil.exe" "$out/"
           Get-ChildItem "$dir" -Filter *.dll | Copy-Item -Destination $out
           Copy-Item README.md "$out/"
           Compress-Archive -Path $out -DestinationPath "${{ matrix.artifact }}"
