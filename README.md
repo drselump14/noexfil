@@ -16,6 +16,16 @@ Detectors (overlaps resolved longest-span-first):
 
 NER model: [DataSign/gliner-ja-pii-v1](https://huggingface.co/DataSign/gliner-ja-pii-v1) (Apache-2.0), run via ONNX Runtime with a lindera (IPADIC) word splitter, matching the Janome splitter it was trained with. Without the model, everything else still runs.
 
+### Using a different model
+
+`--model-dir DIR` (or `$REDACT_MODEL_DIR`) points at any directory with a
+`model.onnx`/`model_quantized.onnx` + `tokenizer.json` — swap in another
+GLiNER-architecture model (different weights/training data) without rebuilding.
+`--labels` picks which categories it tags, `--threshold` tunes sensitivity.
+Only the GLiNER pipeline is supported today; a genuinely different
+algorithm/architecture would need a detector-backend interface that doesn't
+exist yet.
+
 ## Install
 
 Download a binary from [Releases](https://github.com/drselump14/redact/releases) (macOS arm64/x86_64, Linux x86_64, Windows x86_64), unpack, put `redact` on your `PATH`.
@@ -26,7 +36,9 @@ Or build from source:
 cargo build --release && cp target/release/redact ~/.local/bin/
 ```
 
-NER model is optional and not bundled in releases (runs fine without it, see `--no-ner`):
+NER model is optional and not bundled in releases (runs fine without it, see `--no-ner`).
+Install it with `/redact:install-model` if you have the Claude Code plugin, or run
+directly:
 
 ```sh
 uv run --with gliner --with onnx --with onnxruntime scripts/export_model.py   # one-time, ~580 MB
@@ -46,6 +58,15 @@ Placeholders are stable (`[PERSON_1]` always maps to the same value) and stored 
 `~/.local/share/redact/map.json` (mode 0600, contains originals — local only).
 
 ## Claude Code hook
+
+Easiest install, as a plugin (macOS/Linux, auto-fetches the binary on first use):
+
+```
+/plugin marketplace add drselump14/redact
+/plugin install redact
+```
+
+Or wire the hook manually (also what's needed on Windows, point `command` at `redact.exe` from a downloaded release):
 
 Blocks prompts containing PII and shows the redacted version (the original text is not echoed back). Then reply:
 
