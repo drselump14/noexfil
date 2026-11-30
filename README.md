@@ -2,7 +2,123 @@
 
 Offline PII / secret redaction before text goes to an LLM. Single Rust binary, no network at runtime.
 
-Detectors (overlaps resolved longest-span-first):
+## Example
+
+You paste a support ticket into Claude Code:
+
+> customer 田中太郎さん (〒100-0001) phone 090-1234-5678 can't log in. Their key is AKIAIOSFODNN7EXAMPLE.
+
+noexfil blocks it before Claude ever sees it, shows:
+
+```
+noexfil: PII detected (PERSON×1, PHONE×1, POSTAL×1, SECRET×1). Prompt blocked.
+
+customer [PERSON_1]さん ([POSTAL_1]) phone [PHONE_1] can't log in. Their key is [SECRET_1].
+
+→ y: send redacted · e: copy original to clipboard to edit · #allow-pii: send original as-is · expires in 10 min
+```
+
+Reply `y` — Claude gets the redacted version with placeholders attached as context and can debug the login issue normally; the real name, postal code, phone number, and AWS key never left your machine. `noexfil --restore` can swap placeholders back to originals later (e.g. pasting Claude's final answer back into the actual ticket).
+
+Also useful if your org already has its own DLP/PII filter in front of Claude: a raw prompt like the one above might get flat-out rejected or flagged by that filter, costing you a round trip. Redacting locally first means what actually leaves your machine already has no PII in it, so it clears the org filter cleanly instead of bouncing off it.
+
+## Install
+
+### Plugin (Claude Code)
+
+Auto-fetches the binary on first use (macOS/Linux):
+
+```
+/plugin marketplace add drselump14/noexfil
+/plugin install noexfil
+```
+
+Edit `allow.txt`/`deny.txt` from inside Claude Code with `/noexfil:edit-list allow|deny [term]` (plugin only).
+
+### Binary
+
+Download a binary from [Releases](https://github.com/drselump14/noexfil/releases) (macOS arm64/x86_64, Linux x86_64), unpack, put `noexfil` on your `PATH`. Windows isn't supported yet (onnxruntime/tokenizer CRT linkage conflict on MSVC); building from source works if you drop the NER path.
+
+### From source
+
+```sh
+cargo build --release && cp target/release/noexfil ~/.local/bin/
+```
+
+### NER model
+
+Optional, not bundled in releases (runs fine without it, see `--no-ner`).
+Install it with `/noexfil:install-model [ja|en]` if you have the Claude Code plugin, or run
+`scripts/export_model.py --lang ja|en` directly:
+
+```sh
+uv run --with gliner --with onnx --with onnxruntime scripts/export_model.py --lang ja   # one-time, ~580 MB
+```
+
+- `ja` (default) — [DataSign/gliner-ja-pii-v1](https://huggingface.co/DataSign/gliner-ja-pii-v1), writes to the default model dir, picked up automatically.
+- `en` — [urchade/gliner_multi_pii-v1](https://huggingface.co/urchade/gliner_multi_pii-v1) (Apache-2.0, multilingual incl. English), writes to `~/.local/share/noexfil/model-en` — pass `--model-dir` (or `$NOEXFIL_MODEL_DIR`) to use it, not picked up by default. Quantization accuracy is verified for `ja` only; untested for `en`.
+
+## CLI usage
+
+```sh
+pbpaste | noexfil | pbcopy          # redact clipboard
+noexfil -v notes.txt                # redact file, findings (masked) on stderr
+noexfil --check file.txt            # exit 1 if anything found
+pbpaste | noexfil --restore         # put originals back into Claude's answer
+noexfil --reset                     # wipe placeholder map
+```
+
+Placeholders are stable (`[PERSON_1]` always maps to the same value) and stored in
+`~/.local/share/noexfil/map.json` (mode 0600, contains originals — local only).
+
+## Claude Code hook
+
+### Recommended setup
+
+1. Install the plugin (`/plugin install noexfil`) so it runs on every prompt automatically, instead of wiring the hook by hand.
+2. Install the NER model for your language (`/noexfil:install-model ja` or `en`) — regex/gitleaks alone miss unstructured PII like names and addresses; see Why GLiNER below.
+3. **Keep your org's own DLP/PII policy turned on too.** noexfil is a local first pass, not a replacement — see Not a guarantee below for why.
+4. Add anything org-specific — company name, internal codenames, project names — to `deny.txt` via `/noexfil:edit-list deny`. These aren't detected automatically (see Limits below).
+
+### How blocking works
+
+Blocks prompts containing PII and shows the redacted version (the original text is not echoed back). Then reply:
+
+- `y` (or `yes`/`はい`): send the redacted version. The `y` goes through with the redacted prompt attached as context, so the original never reaches the model.
+- `e` (or `edit`): copy the original prompt to the clipboard. Paste it with ⌘V, edit, and send again. `y` still works afterwards.
+- anything else: discard it.
+
+Add `#allow-pii` to send the original as-is. The redacted text is copied to the clipboard when the prompt is blocked.
+
+A blocked prompt also expires after 10 minutes if left unanswered. Two reasons
+for the limit: it stops a later, unrelated message that happens to start with
+`y` from accidentally confirming a stale block; and the pending entry holds
+the real, un-redacted text in plaintext on disk (so `e` can recover it) —
+10 minutes caps how long that sits around before it's discarded as stale.
+
+### Manual setup
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "noexfil --hook", "timeout": 30 }] }
+    ]
+  }
+}
+```
+
+### Limits
+
+Latency: ~1.6 s per prompt with the model (load + inference), ~0.05 s without (`noexfil --hook --no-ner`).
+
+**Not a guarantee.** Detection is regex/NER/gitleaks pattern-matching — it will miss things (unusual name formats, PII with no fixed shape, anything not matching a rule or label). Don't treat a clean pass as proof a prompt has no PII. If your organization has its own DLP/PII policy or filter, keep that in place too — this tool is a local first pass to catch obvious cases early and reduce round trips, not a replacement for org-level controls.
+
+Beyond detection accuracy, the hook mechanism itself has limits: hooks can only block, not rewrite. Files Claude reads with tools are not covered. Company/organization names are not detected; use `deny.txt`.
+
+## Detectors
+
+Overlaps resolved longest-span-first:
 
 | Source | Catches |
 |---|---|
@@ -14,9 +130,11 @@ Detectors (overlaps resolved longest-span-first):
 | `~/.config/noexfil/deny.txt` | your own terms (`term` or `KIND<TAB>term`) |
 | `~/.config/noexfil/allow.txt` | never redact these |
 
-Edit either list from inside Claude Code with `/noexfil:edit-list allow|deny [term]` (plugin only).
+## Model
 
 NER model, ja (default): [DataSign/gliner-ja-pii-v1](https://huggingface.co/DataSign/gliner-ja-pii-v1) (Apache-2.0), run via ONNX Runtime with a lindera (IPADIC) word splitter, matching the Janome splitter it was trained with. Without the model, everything else still runs.
+
+An English/multilingual option is also available: [urchade/gliner_multi_pii-v1](https://huggingface.co/urchade/gliner_multi_pii-v1) (Apache-2.0, covers English plus French/German/Spanish/Portuguese/Italian) — see Using a different model below for how to install and use it.
 
 ### Why GLiNER
 
@@ -48,88 +166,4 @@ Only the GLiNER pipeline is supported today; a genuinely different
 algorithm/architecture would need a detector-backend interface that doesn't
 exist yet.
 
-`scripts/export_model.py --lang ja|en` installs either model:
-- `ja` (default) — [DataSign/gliner-ja-pii-v1](https://huggingface.co/DataSign/gliner-ja-pii-v1), writes to the default model dir, picked up automatically.
-- `en` — [urchade/gliner_multi_pii-v1](https://huggingface.co/urchade/gliner_multi_pii-v1) (Apache-2.0, multilingual incl. English), writes to `~/.local/share/noexfil/model-en` — pass `--model-dir` (or `$NOEXFIL_MODEL_DIR`) to use it, not picked up by default. Quantization accuracy is verified for `ja` only; untested for `en`.
-
-## Install
-
-Download a binary from [Releases](https://github.com/drselump14/noexfil/releases) (macOS arm64/x86_64, Linux x86_64), unpack, put `noexfil` on your `PATH`. Windows isn't supported yet (onnxruntime/tokenizer CRT linkage conflict on MSVC); building from source works if you drop the NER path.
-
-Or build from source:
-
-```sh
-cargo build --release && cp target/release/noexfil ~/.local/bin/
-```
-
-NER model is optional and not bundled in releases (runs fine without it, see `--no-ner`).
-Install it with `/noexfil:install-model [ja|en]` if you have the Claude Code plugin, or run
-directly:
-
-```sh
-uv run --with gliner --with onnx --with onnxruntime scripts/export_model.py   # one-time, ~580 MB
-```
-
-## Use
-
-```sh
-pbpaste | noexfil | pbcopy          # redact clipboard
-noexfil -v notes.txt                # redact file, findings (masked) on stderr
-noexfil --check file.txt            # exit 1 if anything found
-pbpaste | noexfil --restore         # put originals back into Claude's answer
-noexfil --reset                     # wipe placeholder map
-```
-
-Placeholders are stable (`[PERSON_1]` always maps to the same value) and stored in
-`~/.local/share/noexfil/map.json` (mode 0600, contains originals — local only).
-
-## Claude Code hook
-
-Easiest install, as a plugin (macOS/Linux, auto-fetches the binary on first use):
-
-```
-/plugin marketplace add drselump14/noexfil
-/plugin install noexfil
-```
-
-### Example
-
-You paste a support ticket into Claude Code:
-
-> customer 田中太郎さん (〒100-0001) phone 090-1234-5678 can't log in. Their key is AKIAIOSFODNN7EXAMPLE.
-
-noexfil blocks it before Claude ever sees it, shows:
-
-```
-noexfil: PII detected (PERSON×1, PHONE×1, POSTAL×1, SECRET×1). Prompt blocked.
-
-customer [PERSON_1]さん ([POSTAL_1]) phone [PHONE_1] can't log in. Their key is [SECRET_1].
-
-→ y: send redacted · e: copy original to clipboard to edit · #allow-pii: send original as-is · expires in 10 min
-```
-
-Reply `y` — Claude gets the redacted version with placeholders attached as context and can debug the login issue normally; the real name, postal code, phone number, and AWS key never left your machine. `noexfil --restore` can swap placeholders back to originals later (e.g. pasting Claude's final answer back into the actual ticket).
-
-Or wire the hook manually:
-
-Blocks prompts containing PII and shows the redacted version (the original text is not echoed back). Then reply:
-
-- `y` (or `yes`/`はい`): send the redacted version. The `y` goes through with the redacted prompt attached as context, so the original never reaches the model.
-- `e` (or `edit`): copy the original prompt to the clipboard. Paste it with ⌘V, edit, and send again. `y` still works afterwards.
-- anything else: discard it. It also expires after 10 min.
-
-Add `#allow-pii` to send the original as-is. The redacted text is copied to the clipboard when the prompt is blocked.
-
-```json
-{
-  "hooks": {
-    "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "noexfil --hook", "timeout": 30 }] }
-    ]
-  }
-}
-```
-
-Latency: ~1.6 s per prompt with the model (load + inference), ~0.05 s without (`noexfil --hook --no-ner`).
-
-Limits: hooks can only block, not rewrite. Files Claude reads with tools are not covered. Company/organization names are not detected; use `deny.txt`.
+To actually install a model (`ja` or `en`), see Install above.
