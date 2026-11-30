@@ -18,8 +18,17 @@ NER model: [DataSign/gliner-ja-pii-v1](https://huggingface.co/DataSign/gliner-ja
 
 ## Install
 
+Download a binary from [Releases](https://github.com/drselump14/redact/releases) (macOS arm64/x86_64, Linux x86_64, Windows x86_64), unpack, put `redact` on your `PATH`.
+
+Or build from source:
+
 ```sh
 cargo build --release && cp target/release/redact ~/.local/bin/
+```
+
+NER model is optional and not bundled in releases (runs fine without it, see `--no-ner`):
+
+```sh
 uv run --with gliner --with onnx --with onnxruntime scripts/export_model.py   # one-time, ~580 MB
 ```
 
