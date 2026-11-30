@@ -23,9 +23,6 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: noexfil-linux-x86_64.tar.gz
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact: noexfil-windows-x86_64.zip
 
     runs-on: ${{ matrix.os }}
 
@@ -43,8 +40,7 @@ jobs:
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Package (unix)
-        if: runner.os != 'Windows'
+      - name: Package
         shell: bash
         run: |
           set -euo pipefail
@@ -56,18 +52,6 @@ jobs:
           cp -v "$dir"/*.so* "$out/" 2>/dev/null || true
           cp README.md "$out/"
           tar -C "$(dirname "$out")" -czf "${{ matrix.artifact }}" noexfil
-
-      - name: Package (windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $dir = "target/${{ matrix.target }}/release"
-          $out = "noexfil"
-          New-Item -ItemType Directory -Path $out | Out-Null
-          Copy-Item "$dir/noexfil.exe" "$out/"
-          Get-ChildItem "$dir" -Filter *.dll | Copy-Item -Destination $out
-          Copy-Item README.md "$out/"
-          Compress-Archive -Path $out -DestinationPath "${{ matrix.artifact }}"
 
       - uses: actions/upload-artifact@v4
         with:

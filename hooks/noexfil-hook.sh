@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit hook entrypoint. Auto-fetches the noexfil binary into
 # ${CLAUDE_PLUGIN_ROOT}/bin on first run if it isn't already on PATH.
-# macOS + Linux (x86_64/arm64) only; Windows users install the release zip
-# manually and point the hook command in settings.json at noexfil.exe directly.
+# macOS + Linux (x86_64/arm64) only; Windows isn't supported (see README).
 set -euo pipefail
 
 BIN_DIR="${CLAUDE_PLUGIN_ROOT}/bin"
