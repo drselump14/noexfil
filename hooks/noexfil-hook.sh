@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit hook entrypoint. Auto-fetches the noexfil binary into
 # ${CLAUDE_PLUGIN_ROOT}/bin on first run if it isn't already on PATH.
-# macOS + Linux (x86_64/arm64) only; Windows isn't supported (see README).
+# macOS (arm64 only) + Linux (x86_64/arm64) only; Windows isn't supported (see README).
 set -euo pipefail
 
 BIN_DIR="${CLAUDE_PLUGIN_ROOT}/bin"
@@ -26,6 +26,10 @@ install_binary() {
     echo "noexfil: no linux arm64 release yet, install manually from https://github.com/${REPO}/releases" >&2
     exit 1
   fi
+  if [ "$os" = "macos" ] && [ "$arch" = "x86_64" ]; then
+    echo "noexfil: no macOS x86_64 (Intel) release, build from source instead — see README" >&2
+    exit 1
+  fi
 
   asset="noexfil-${os}-${arch}.tar.gz"
   url="https://github.com/${REPO}/releases/latest/download/${asset}"
@@ -43,6 +47,15 @@ install_binary() {
     cp "$lib" "$BIN_DIR/"
   done
   chmod +x "$BIN"
+
+  if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "noexfil: gitleaks not found on PATH (optional, adds 150+ secret-detection rules). Install: brew install gitleaks (macOS) or https://github.com/gitleaks/gitleaks/releases" >&2
+  fi
+
+  local model_dir="${NOEXFIL_MODEL_DIR:-${NOEXFIL_HOME:-$HOME/.local/share/noexfil}/model}"
+  if [ ! -f "$model_dir/model.onnx" ] && [ ! -f "$model_dir/model_quantized.onnx" ]; then
+    echo "noexfil: no NER model installed (optional, catches names/addresses that regex misses). Run /noexfil:install-model [ja|en] to add one." >&2
+  fi
 }
 
 if command -v noexfil >/dev/null 2>&1; then
