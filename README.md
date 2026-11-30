@@ -20,7 +20,7 @@ customer [PERSON_1]さん ([POSTAL_1]) phone [PHONE_1] can't log in. Their key i
 
 Reply `y` — Claude gets the redacted version with placeholders attached as context and can debug the login issue normally; the real name, postal code, phone number, and AWS key never left your machine. `noexfil --restore` can swap placeholders back to originals later (e.g. pasting Claude's final answer back into the actual ticket).
 
-Also useful if your org already has its own DLP/PII filter in front of Claude: a raw prompt like the one above might get flat-out rejected or flagged by that filter, costing you a round trip. Redacting locally first means what actually leaves your machine already has no PII in it, so it clears the org filter cleanly instead of bouncing off it.
+Also useful if your org already has its own DLP/PII filter in front of Claude: a raw prompt like the one above might get flat-out rejected or flagged by that filter, costing you a round trip. Redacting locally first removes real PII values before anything leaves your machine, which clears a **value-based** org filter (one that scans for actual PII shapes). It won't help against a **keyword/topic-based** filter — one that flags messages merely discussing phone numbers, addresses, etc. by their surrounding words, regardless of whether the actual value is still there. Which kind your org runs is worth checking before relying on this.
 
 ## Install
 
@@ -121,7 +121,7 @@ pending entry on disk; the original isn't stored anywhere by noexfil.
 
 Latency: ~1.6 s per prompt with the model (load + inference), ~0.05 s without (`noexfil --hook --no-ner`).
 
-**Not a guarantee.** Detection is regex/NER/gitleaks pattern-matching — it will miss things (unusual name formats, PII with no fixed shape, anything not matching a rule or label). Don't treat a clean pass as proof a prompt has no PII. If your organization has its own DLP/PII policy or filter, keep that in place too — this tool is a local first pass to catch obvious cases early and reduce round trips, not a replacement for org-level controls.
+**Not a guarantee.** Detection is regex/NER/gitleaks pattern-matching — it will miss things (unusual name formats, PII with no fixed shape, anything not matching a rule or label). Don't treat a clean pass as proof a prompt has no PII. If your organization has its own DLP/PII policy or filter, keep that in place too — this tool is a local first pass to catch obvious cases early and reduce round trips, not a replacement for org-level controls. It also won't satisfy a keyword/topic-based org filter (see Example above) even when it correctly redacts everything — only a value-based one.
 
 Beyond detection accuracy, the hook mechanism itself has limits: hooks can only block, not rewrite. Files Claude reads with tools are not covered. Company/organization names are not detected; use `deny.txt`.
 
