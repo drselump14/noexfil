@@ -54,7 +54,7 @@ exist yet.
 
 ## Install
 
-Download a binary from [Releases](https://github.com/drselump14/noexfil/releases) (macOS arm64/x86_64, Linux x86_64, Windows x86_64), unpack, put `noexfil` on your `PATH`.
+Download a binary from [Releases](https://github.com/drselump14/noexfil/releases) (macOS arm64/x86_64, Linux x86_64), unpack, put `noexfil` on your `PATH`. Windows isn't supported yet (onnxruntime/tokenizer CRT linkage conflict on MSVC); building from source works if you drop the NER path.
 
 Or build from source:
 
@@ -92,7 +92,7 @@ Easiest install, as a plugin (macOS/Linux, auto-fetches the binary on first use)
 /plugin install noexfil
 ```
 
-Or wire the hook manually (also what's needed on Windows, point `command` at `noexfil.exe` from a downloaded release):
+Or wire the hook manually:
 
 Blocks prompts containing PII and shows the redacted version (the original text is not echoed back). Then reply:
 
