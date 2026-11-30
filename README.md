@@ -26,7 +26,13 @@ Also useful if your org already has its own DLP/PII filter in front of Claude: a
 
 ### Plugin (Claude Code)
 
-Auto-fetches the binary on first use (macOS/Linux):
+Auto-fetches the binary on first use (macOS arm64, Linux x86_64/arm64). On that
+first run it also checks for two other optional things and prints a one-time
+reminder if either is missing — neither is required, everything still works
+without them:
+
+- [gitleaks](https://github.com/gitleaks/gitleaks) on `PATH` (150+ extra secret-detection rules) — `brew install gitleaks`.
+- the NER model (catches names/addresses that regex misses) — `/noexfil:install-model [ja|en]`.
 
 ```
 /plugin marketplace add drselump14/noexfil
@@ -37,7 +43,9 @@ Edit `allow.txt`/`deny.txt` from inside Claude Code with `/noexfil:edit-list all
 
 ### Binary
 
-Download a binary from [Releases](https://github.com/drselump14/noexfil/releases) (macOS arm64/x86_64, Linux x86_64), unpack, put `noexfil` on your `PATH`. Windows isn't supported yet (onnxruntime/tokenizer CRT linkage conflict on MSVC); building from source works if you drop the NER path.
+Download a binary from [Releases](https://github.com/drselump14/noexfil/releases) (macOS arm64 only — no Intel/x86_64 Mac build, see Limits below — and Linux x86_64), unpack, put `noexfil` on your `PATH`. Windows isn't supported yet (onnxruntime/tokenizer CRT linkage conflict on MSVC); building from source works if you drop the NER path.
+
+Also optional: [gitleaks](https://github.com/gitleaks/gitleaks) on your `PATH` adds 150+ secret-detection rules on top of the built-in regex rules (`brew install gitleaks` on macOS). Not required — everything else still runs without it.
 
 ### From source
 
@@ -115,6 +123,8 @@ Latency: ~1.6 s per prompt with the model (load + inference), ~0.05 s without (`
 **Not a guarantee.** Detection is regex/NER/gitleaks pattern-matching — it will miss things (unusual name formats, PII with no fixed shape, anything not matching a rule or label). Don't treat a clean pass as proof a prompt has no PII. If your organization has its own DLP/PII policy or filter, keep that in place too — this tool is a local first pass to catch obvious cases early and reduce round trips, not a replacement for org-level controls.
 
 Beyond detection accuracy, the hook mechanism itself has limits: hooks can only block, not rewrite. Files Claude reads with tools are not covered. Company/organization names are not detected; use `deny.txt`.
+
+No prebuilt binary for Intel Macs (x86_64-apple-darwin) — dropped from the release matrix since it wasn't being used; build from source there instead (see From source above).
 
 ## Detectors
 
