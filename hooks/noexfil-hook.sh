@@ -7,6 +7,8 @@ set -euo pipefail
 BIN_DIR="${CLAUDE_PLUGIN_ROOT}/bin"
 BIN="${BIN_DIR}/noexfil"
 REPO="drselump14/noexfil"
+GITLEAKS_MSG=""
+MODEL_MSG=""
 
 install_binary() {
   mkdir -p "$BIN_DIR"
@@ -49,21 +51,39 @@ install_binary() {
   chmod +x "$BIN"
 
   if ! command -v gitleaks >/dev/null 2>&1; then
-    echo "noexfil: gitleaks not found on PATH (optional, adds 150+ secret-detection rules). Install: brew install gitleaks (macOS) or https://github.com/gitleaks/gitleaks/releases" >&2
+    GITLEAKS_MSG="noexfil: gitleaks not found on PATH (optional, adds 150+ secret-detection rules). Install: brew install gitleaks (macOS) or https://github.com/gitleaks/gitleaks/releases"
   fi
 
   local model_dir="${NOEXFIL_MODEL_DIR:-${NOEXFIL_HOME:-$HOME/.local/share/noexfil}/model}"
   if [ ! -f "$model_dir/model.onnx" ] && [ ! -f "$model_dir/model_quantized.onnx" ]; then
-    echo "noexfil: no NER model installed (optional, catches names/addresses that regex misses). Run /noexfil:install-model [ja|en] to add one." >&2
+    MODEL_MSG="noexfil: no NER model installed (optional, catches names/addresses that regex misses). Run /noexfil:install-model [ja|en] to add one."
   fi
 }
 
 if command -v noexfil >/dev/null 2>&1; then
-  exec noexfil --hook
+  RUN_BIN="$(command -v noexfil)"
+else
+  if [ ! -x "$BIN" ]; then
+    install_binary
+  fi
+  RUN_BIN="$BIN"
 fi
 
-if [ ! -x "$BIN" ]; then
-  install_binary
+OUT="$("$RUN_BIN" --hook)"
+
+# On a block, the binary already prints hook JSON on stdout — pass it through
+# untouched (first-run notices below only matter when the prompt wasn't
+# blocked, since a block already puts a message in front of the user).
+if [ -n "$OUT" ]; then
+  printf '%s\n' "$OUT"
+  exit 0
 fi
 
-exec "$BIN" --hook
+NOTICE="$GITLEAKS_MSG"
+if [ -n "$MODEL_MSG" ]; then
+  if [ -n "$NOTICE" ]; then NOTICE="${NOTICE}\n${MODEL_MSG}"; else NOTICE="$MODEL_MSG"; fi
+fi
+
+if [ -n "$NOTICE" ]; then
+  printf '{"systemMessage":"%s"}\n' "$NOTICE"
+fi
