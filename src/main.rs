@@ -237,10 +237,18 @@ fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn save_pending(session: &str, redacted: &str) -> anyhow::Result<()> {
-    let p = pending_path();
-    std::fs::create_dir_all(p.parent().unwrap())?;
-    let body = serde_json::json!({ "session": session, "at": now_secs(), "prompt": redacted });
+struct Pending {
+    redacted: String,
+    original: String,
+}
+
+fn save_pending(session: &str, p: &Pending) -> anyhow::Result<()> {
+    let path = pending_path();
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    let body = serde_json::json!({
+        "session": session, "at": now_secs(), "prompt": p.redacted, "original": p.original
+    });
+    let p = path;
     std::fs::write(&p, serde_json::to_vec(&body)?)?;
     #[cfg(unix)]
     {
@@ -251,17 +259,38 @@ fn save_pending(session: &str, redacted: &str) -> anyhow::Result<()> {
 }
 
 /// Consume the pending prompt (always removed). Returns it if same session and fresh.
-fn take_pending(session: &str) -> Option<String> {
+fn take_pending(session: &str) -> Option<Pending> {
     let p = pending_path();
     let raw = std::fs::read(&p).ok()?;
     let _ = std::fs::remove_file(&p);
     let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
     let fresh = now_secs().saturating_sub(v["at"].as_u64().unwrap_or(0)) <= PENDING_TTL_SECS;
-    (fresh && v["session"].as_str() == Some(session)).then(|| v["prompt"].as_str().map(str::to_string)).flatten()
+    if !fresh || v["session"].as_str() != Some(session) {
+        return None;
+    }
+    Some(Pending {
+        redacted: v["prompt"].as_str()?.to_string(),
+        original: v["original"].as_str().unwrap_or_default().to_string(),
+    })
 }
 
 fn is_yes(s: &str) -> bool {
     matches!(s.trim().to_lowercase().as_str(), "y" | "yes" | "はい")
+}
+
+fn is_edit(s: &str) -> bool {
+    matches!(s.trim().to_lowercase().as_str(), "e" | "edit")
+}
+
+/// Block the prompt. `suppressOriginalPrompt` keeps Claude Code from echoing the
+/// submitted text back in the block message.
+fn print_block(reason: &str) {
+    let out = serde_json::json!({
+        "decision": "block",
+        "reason": reason,
+        "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": true }
+    });
+    println!("{out}");
 }
 
 fn run_hook(cli: &Cli) -> anyhow::Result<ExitCode> {
@@ -271,21 +300,30 @@ fn run_hook(cli: &Cli) -> anyhow::Result<ExitCode> {
     let prompt = v.get("prompt").and_then(|p| p.as_str()).unwrap_or_default();
     let session = v.get("session_id").and_then(|p| p.as_str()).unwrap_or_default();
 
-    // Any new prompt resolves a pending one: `y` sends it, anything else discards it.
-    let pending = take_pending(session);
-    if is_yes(prompt) {
-        if let Some(red) = pending {
+    // Any new prompt resolves a pending one: `y` sends the redacted version, `e` copies the original back to the clipboard, anything else discards it.
+    if let Some(pend) = take_pending(session) {
+        if is_yes(prompt) {
             let ctx = format!(
                 "The user's previous prompt was blocked by their local PII filter (redact). \
-                 They replied \"{}\" to confirm sending the redacted version below. Treat it as \
+                 They confirmed sending the redacted version below. Treat it as \
                  their actual message and respond to it. Placeholders like [PERSON_1] stand for \
-                 redacted values; keep them as-is in your reply.\n\n<redacted_prompt>\n{red}\n</redacted_prompt>",
-                prompt.trim()
+                 redacted values; keep them as-is in your reply.\n\n<redacted_prompt>\n{}\n</redacted_prompt>",
+                pend.redacted
             );
             let out = serde_json::json!({
                 "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": ctx }
             });
             println!("{out}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        if is_edit(prompt) && !pend.original.is_empty() {
+            let msg = if pbcopy(&pend.original) {
+                "redact: original prompt copied to clipboard. Paste (⌘V), edit, and send again."
+            } else {
+                "redact: could not copy to clipboard (pbcopy failed)."
+            };
+            save_pending(session, &pend)?; // keep `y` available
+            print_block(msg);
             return Ok(ExitCode::SUCCESS);
         }
     }
@@ -301,17 +339,16 @@ fn run_hook(cli: &Cli) -> anyhow::Result<ExitCode> {
     let mut st = store::Store::load(&data_dir())?;
     let red = apply(prompt, &found, &mut st);
     st.save()?;
-    save_pending(session, &red)?;
+    save_pending(session, &Pending { redacted: red.clone(), original: prompt.to_string() })?;
     pbcopy(&red);
     let reason = format!(
-        "redact: PII detected ({}). Prompt blocked.\n\n{}\n\n→ Reply y to send this redacted version \
-         (expires in {} min). Add {BYPASS} to send the original as-is.",
+        "redact: PII detected ({}). Prompt blocked.\n\n{}\n\n→ y: send redacted · \
+         e: copy original to clipboard to edit · {BYPASS}: send original as-is · expires in {} min",
         summary(&found),
         red,
         PENDING_TTL_SECS / 60
     );
-    // reason is shown to the user only; blocked prompt is not added to context
-    println!("{}", serde_json::json!({ "decision": "block", "reason": reason }));
+    print_block(&reason);
     Ok(ExitCode::SUCCESS)
 }
 

@@ -38,7 +38,13 @@ Placeholders are stable (`[PERSON_1]` always maps to the same value) and stored 
 
 ## Claude Code hook
 
-Blocks prompts containing PII and shows the redacted version. Reply `y` (or `yes`/`はい`) to send it: the `y` goes through with the redacted prompt attached as context, so the original never reaches the model. Any other reply discards it; it also expires after 10 min. Add `#allow-pii` to send the original as-is. The redacted text is also copied to the clipboard.
+Blocks prompts containing PII and shows the redacted version (the original text is not echoed back). Then reply:
+
+- `y` (or `yes`/`はい`): send the redacted version. The `y` goes through with the redacted prompt attached as context, so the original never reaches the model.
+- `e` (or `edit`): copy the original prompt to the clipboard. Paste it with ⌘V, edit, and send again. `y` still works afterwards.
+- anything else: discard it. It also expires after 10 min.
+
+Add `#allow-pii` to send the original as-is. The redacted text is copied to the clipboard when the prompt is blocked.
 
 ```json
 {
