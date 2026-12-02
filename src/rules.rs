@@ -97,7 +97,18 @@ static PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)(?:password|passwd|pwd|passcode|パスワード|暗証番号|パスコード)\s*(?:は|:|：|=|is)\s*["'「]?([^\s"'」、。,]{4,})"#).unwrap()
 });
 
+/// Canonical UUID shape (8-4-4-4-12 hex). Its digit-only groups can coincidentally match
+/// PHONE/CARD/MYNUMBER/IP shapes; session ids, task ids and scratch-dir names are full of
+/// these and are never PII, so a finding entirely inside one is dropped.
+static UUID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").unwrap());
+
+fn inside_uuid(spans: &[(usize, usize)], start: usize, end: usize) -> bool {
+    spans.iter().any(|&(s, e)| s <= start && end <= e)
+}
+
 pub fn regex_findings(text: &str) -> Vec<Finding> {
+    let uuid_spans: Vec<(usize, usize)> = UUID.find_iter(text).map(|m| (m.start(), m.end())).collect();
     let mut out = Vec::new();
     for c in PASSWORD.captures_iter(text) {
         let m = c.get(1).unwrap();
@@ -105,6 +116,9 @@ pub fn regex_findings(text: &str) -> Vec<Finding> {
     }
     for r in RULES.iter() {
         for m in r.re.find_iter(text) {
+            if inside_uuid(&uuid_spans, m.start(), m.end()) {
+                continue;
+            }
             if r.validate.is_none_or(|f| f(m.as_str())) {
                 out.push(Finding { start: m.start(), end: m.end(), kind: r.kind.into(), source: "regex", score: 1.0 });
             }
@@ -169,5 +183,12 @@ mod tests {
         assert!(kinds.contains(&"PHONE".to_string()));
         assert!(kinds.contains(&"POSTAL".to_string()));
         assert!(kinds.contains(&"IP".to_string()));
+    }
+
+    #[test]
+    fn uuid_not_phone() {
+        let t = "/tmp/claude-501/9b5d5775-0123-4567-0890-c6a04487c3d8/tasks/out.json";
+        let kinds: Vec<_> = regex_findings(t).into_iter().map(|f| f.kind).collect();
+        assert!(!kinds.contains(&"PHONE".to_string()), "false positive: {kinds:?}");
     }
 }
